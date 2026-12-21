@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>סקר עצים</title>
+<meta name="claude:search" content="Hebrew right-to-left tree survey app for phones. Add sites, then record each tree with number, species, dimensions, scores, notes and photos, saved on the device.">
+<style>
+:root{--bg:#eef1ec;--card:#fff;--ink:#17261c;--mut:#5d6b60;--line:#c5cec4;--acc:#1f6b45;--on:#fff;--warn:#a8321f;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101712;--card:#1b251e;--ink:#e7eee8;--mut:#9fada2;--line:#3a483e;--acc:#72c495;--on:#08200f;--warn:#ff907c;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#101712;--card:#1b251e;--ink:#e7eee8;--mut:#9fada2;--line:#3a483e;--acc:#72c495;--on:#08200f;--warn:#ff907c;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 system-ui,Arial,sans-serif}
+main{max-width:520px;margin:auto;padding:12px}
+h1{font-size:1.4rem;margin:8px 0}label{display:block;font-weight:600;margin:16px 0 6px}
+input,textarea,button{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:12px}
+input,textarea{width:100%}button{cursor:pointer;min-height:48px}
+.main{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:700;width:100%;margin-top:16px}
+.row{display:flex;gap:6px;align-items:center}.row>input{flex:1;min-width:0}
+.six button{flex:1;padding:8px 0}.sel{background:var(--acc)!important;color:var(--on)!important}
+.item{display:block;width:100%;text-align:right;margin-top:6px}small{color:var(--mut);display:block}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.ph{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.ph img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px}.ph button{width:100%;min-height:36px;padding:4px}
+.warn{color:var(--warn);font-weight:600}.dead{display:flex;gap:10px;align-items:center}.dead input{width:26px;height:26px}
+.file{display:block;text-align:center;border:1px dashed var(--acc);border-radius:8px;padding:12px;flex:1;margin:6px 0}.file input{display:none}
+</style>
+</head>
+<body>
+<main id="app">טוען…</main>
+<script src="https://accounts.google.com/gsi/client" async></script>
+<script>
+const COMMON=[['פיקוס השדרות','Ficus microcarpa'],['פיקוס בנימינה','Ficus benjamina'],['שקמה','Ficus sycomorus'],['אלון מצוי','Quercus calliprinos'],['אלון התבור','Quercus ithaburensis'],['אורן ירושלים','Pinus halepensis'],['אורן הצנובר','Pinus pinea'],['ברוש מצוי','Cupressus sempervirens'],['זית אירופי','Olea europaea'],['חרוב מצוי','Ceratonia siliqua'],['אזדרכת מצויה','Melia azedarach'],['צאלון נאה','Delonix regia'],['סיגלון עלי־מימוזה','Jacaranda mimosifolia'],['מכנף נאה','Tipuana tipu'],['תמר מצוי','Phoenix dactylifera'],['וושינגטוניה חסונה','Washingtonia robusta'],['איקליפטוס המקור','Eucalyptus camaldulensis'],['כליל החורש','Cercis siliquastrum'],['אלביציה צהובה','Albizia lebbeck'],['תות לבן','Morus alba'],['הדר','Citrus']];
+const NOTES=['עץ נטוי','גזם קשה','פגיעה בגזע','ענפים יבשים','שורשים חשופים','קרוב למבנה'];
+const app=document.getElementById('app');
+let db,sites=[],trees=[],custom=[],site,tree,urls=[];
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const store=(n,m)=>db.transaction(n,m).objectStore(n);
+function fail(){if(!document.getElementById('err'))app.insertAdjacentHTML('afterbegin','<p id="err" class="warn">השמירה נכשלה. אין לסגור את האפליקציה.</p>')}
+function put(n,o){if(!db)return fail();try{const t=db.transaction(n,'readwrite');t.objectStore(n).put(o);t.onabort=t.onerror=fail}catch(e){fail()}}
+const save=()=>put('trees',tree);
+async function thumb(b){try{const i=await createImageBitmap(b,{resizeWidth:240}),c=document.createElement('canvas');c.width=i.width;c.height=i.height;c.getContext('2d').drawImage(i,0,0);i.close();return await new Promise(r=>c.toBlob(r,'image/jpeg',.7))}catch(e){return null}}
+async function makeRef(blob){const id=Date.now()+'-'+Math.random();put('photos',{id,blob});return{id,thumb:await thumb(blob)}}
+function remember(id){try{id?localStorage.setItem('cur',id):localStorage.removeItem('cur')}catch(e){}}
+function newTree(){tree={id:Date.now(),site:site.id,num:'',sp:'',h:'',c:'',trunks:[''],health:null,loc:null,dead:false,notes:'',photos:[]};scrollTo(0,0);form()}
+const $=id=>document.getElementById(id);
+function on(sel,fn,ev='onclick'){app.querySelectorAll(sel).forEach(e=>e[ev]=()=>fn(e))}
+function show(h){urls.forEach(URL.revokeObjectURL);urls=[];app.innerHTML=h;if(!db)fail()}
+
+function home(){
+ remember();
+ show('<h1>אתרים</h1>'+sites.map(s=>`<button class="item" data-id="${s.id}">${esc(s.name)}<small>${trees.filter(t=>t.site===s.id).length} עצים</small></button>`).join('')+'<label for="n">אתר חדש</label><input id="n" placeholder="שם האתר"><button class="main" id="add">הוספת אתר</button>');
+ on('.item',e=>{site=sites.find(s=>s.id==e.dataset.id);list()});
+ $('add').onclick=()=>{const name=$('n').value.trim();if(!name)return;site={id:Date.now(),name};sites.push(site);put('sites',site);list()};
+}
+function list(){
+ remember();
+ const l=trees.filter(t=>t.site===site.id);
+ show(`<button id="back">חזרה לאתרים</button><h1>${esc(site.name)}</h1><button class="main" id="add">עץ חדש</button><button class="main" id="up">העלאה ל-Drive</button><p id="msg" role="status"></p>`+l.map(t=>`<button class="item" data-id="${t.id}">עץ ${esc(t.num)||'ללא מספר'}<small>${esc(t.sp)} (${t.photos.length} תמונות)</small></button>`).reverse().join(''));
+ $('back').onclick=home;
+ $('add').onclick=newTree;$('up').onclick=upload;
+ on('.item',e=>{tree=trees.find(t=>t.id==e.dataset.id);form()});
+}
+function keep(){if(!trees.includes(tree))trees.push(tree);save()}
+const photoName=i=>(tree.num||'ללא-מספר')+(i?'-'+i:'');
+const six=k=>`<div class="row six">${[0,1,2,3,4,5].map(v=>`<button data-k="${k}" data-v="${v}" class="${tree[k]===v?'sel':''}" ${k=='health'&&tree.dead?'disabled':''}>${v}</button>`).join('')}</div>`;
+const num=(id,label,v)=>`<label for="${id}">${label}</label><input id="${id}" inputmode="decimal" value="${esc(v)}">`;
+function form(){
+ const y=scrollY;
+ show(`<button id="back">חזרה לרשימה</button>
+ <label for="num">מספר עץ</label><div class="row"><input id="num" inputmode="numeric" value="${esc(tree.num)}"><button id="abc">אבג</button></div><div id="dup" class="warn"></div>
+ <label for="sp">מין</label><input id="sp" value="${esc(tree.sp)}" placeholder="הקלדה לחיפוש" autocomplete="off"><div id="opts"></div>
+ ${num('h','גובה (מ׳)',tree.h)}${num('c','קוטר צמרת (מ׳)',tree.c)}
+ <label>קוטר גזע (ס״מ)</label>${tree.trunks.map((v,i)=>`<div class="row"><input class="tr" data-i="${i}" inputmode="decimal" aria-label="גזע ${i+1}" placeholder="גזע ${i+1}" value="${esc(v)}">${i?`<button class="rm" data-i="${i}">הסרה</button>`:''}</div>`).join('')}${tree.trunks.length<3?'<button id="trunk">הוספת גזע</button>':''}
+ <label class="dead"><input type="checkbox" id="dead" ${tree.dead?'checked':''}>עץ מת</label>
+ <label>בריאות</label>${six('health')}<label>מיקום</label>${six('loc')}
+ <label for="notes">הערות</label><div class="chips">${NOTES.map(n=>`<button class="chip">${n}</button>`).join('')}</div><textarea id="notes" rows="3">${esc(tree.notes)}</textarea>
+ <label>תמונות (${tree.photos.length} מתוך 6)</label><div class="ph">${tree.photos.map((p,i)=>{const u=p.thumb?URL.createObjectURL(p.thumb):'';urls.push(u);return `<div><img src="${u}" alt=""><small>${esc(photoName(i))}</small><button class="del" data-i="${i}">מחיקה</button></div>`}).join('')}</div>
+ ${tree.photos.length<6?'<div class="row"><label class="file">צילום<input type="file" accept="image/*" capture="environment"></label><label class="file">מהגלריה<input type="file" accept="image/*" multiple></label></div>':''}
+ <button class="main" id="done">סיום ועץ הבא</button>`);
+ scrollTo(0,y);remember(tree.id);
+ const dup=()=>$('dup').textContent=tree.num&&trees.some(t=>t!==tree&&t.site===site.id&&t.num===tree.num)?'המספר כבר קיים באתר':'';
+ dup();
+ const bind=(id,k)=>$(id).oninput=()=>{tree[k]=$(id).value.trim();keep()};
+ bind('h','h');bind('c','c');bind('notes','notes');
+ $('num').oninput=()=>{tree.num=$('num').value.trim();keep();dup();app.querySelectorAll('.ph small').forEach((e,i)=>e.textContent=photoName(i))};
+ $('abc').onclick=()=>{const n=$('num'),t=n.inputMode=='numeric';n.inputMode=t?'text':'numeric';$('abc').textContent=t?'123':'אבג';n.blur();n.focus()};
+ const options=()=>{
+  const q=$('sp').value.trim().toLowerCase(),all=[...COMMON,...custom.map(c=>[c.name,''])];
+  const used=[...new Set(trees.filter(t=>t.site===site.id&&t.sp).map(t=>t.sp))];
+  const m=q?all.filter(s=>(s[0]+' '+s[1]).toLowerCase().includes(q)):used.map(n=>all.find(s=>s[0]===n)||[n,'']);
+  const rank=s=>{const n=[s[0],s[1].toLowerCase()];return n.some(x=>x.startsWith(q))?0:n.some(x=>x.split(' ').some(w=>w.startsWith(q)))?1:2};
+  if(q)m.sort((a,b)=>rank(a)-rank(b));
+  $('opts').innerHTML=m.slice(0,8).map(s=>`<button class="item" data-n="${esc(s[0])}">${esc(s[0])}<small dir="ltr">${esc(s[1])}</small></button>`).join('')+(q&&!all.some(s=>s[0].toLowerCase()===q)?'<button class="item" id="new">הוספה לרשימה</button>':'');
+  on('#opts [data-n]',e=>{tree.sp=e.dataset.n;keep();form()});
+  if($('new'))$('new').onclick=()=>{const name=$('sp').value.trim();custom.push({name});put('species',{name});tree.sp=name;keep();form()};
+ };
+ $('sp').onfocus=options;$('sp').oninput=()=>{tree.sp=$('sp').value.trim();keep();options()};
+ on('.tr',e=>{tree.trunks[e.dataset.i]=e.value.trim();keep()},'oninput');
+ if($('trunk'))$('trunk').onclick=()=>{tree.trunks.push('');keep();form()};
+ on('.rm',e=>{tree.trunks.splice(e.dataset.i,1);keep();form()});
+ $('dead').onchange=()=>{tree.dead=$('dead').checked;const other=tree.notes.replace(/עץ מת,?\s*/g,'');if(tree.dead){tree.was=tree.health;tree.health=0}else tree.health=tree.was??null;tree.notes=(tree.dead?'עץ מת, ':'')+other;keep();form()};
+ on('[data-k]',e=>{const k=e.dataset.k;tree[k]=+e.dataset.v;keep();app.querySelectorAll(`[data-k="${k}"]`).forEach(b=>b.classList.toggle('sel',b===e))});
+ on('.chip',e=>{const b=tree.notes.trim();tree.notes=(b?b.replace(/,?$/,', '):'')+e.textContent+', ';$('notes').value=tree.notes;keep()});
+ on('input[type=file]',()=>keep());
+ on('input[type=file]',async e=>{const t=tree,files=[...e.files].slice(0,6-t.photos.length);for(const f of files){t.photos.push(await makeRef(f));put('trees',t)}if(tree===t&&$('done'))form()},'onchange');
+ on('.del',e=>{if(e.dataset.sure){const[p]=tree.photos.splice(e.dataset.i,1);try{store('photos','readwrite').delete(p.id)}catch(x){fail()}keep();form()}else{e.dataset.sure=1;e.textContent='למחוק?'}});
+ $('back').onclick=()=>{scrollTo(0,0);list()};
+ $('done').onclick=()=>{if(!tree.num){$('dup').textContent='חסר מספר עץ';$('num').scrollIntoView({block:'center'});$('num').focus();return}keep();const n=tree.num;newTree();app.insertAdjacentHTML('afterbegin',`<p role="status">עץ ${esc(n)} נשמר</p>`)};
+}
+const CLIENT='819463575915-rjql5qm79oo5jb2bh08ajac3lj29351r.apps.googleusercontent.com';
+const API='https://www.googleapis.com/drive/v3/files',UP='https://www.googleapis.com/upload/drive/v3/files';
+const FOLDER='application/vnd.google-apps.folder';
+let token,busy=false;
+const say=m=>{const e=$('msg');if(e)e.textContent=m};
+const qs=v=>String(v).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+async function call(url,o={}){
+ const r=await fetch(url,{...o,headers:{Authorization:'Bearer '+token,...o.headers}});
+ if(!r.ok)throw new Error(r.status);return r;
+}
+const find=async q=>(await(await call(API+'?fields=files(id,size)&q='+encodeURIComponent(q+' and trashed=false'))).json()).files[0];
+async function folder(q,meta){
+ return(await find(q+` and mimeType='${FOLDER}'`))||(await call(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...meta,mimeType:FOLDER})})).json();
+}
+async function send(dir,name,blob,type){
+ const old=await find(`'${dir}' in parents and name='${qs(name)}'`);
+ if(old&&!type&&+old.size===blob.size)return;
+ const meta=old?{}:{name,parents:[dir],...(type&&{mimeType:type})};
+ const r=await call(UP+(old?'/'+old.id:'')+'?uploadType=resumable',{method:old?'PATCH':'POST',headers:{'Content-Type':'application/json; charset=UTF-8','X-Upload-Content-Type':blob.type||'image/jpeg'},body:JSON.stringify(meta)});
+ await call(r.headers.get('Location'),{method:'PUT',body:blob});
+}
+function upload(){
+ if(busy)return;
+ const s=site,l=trees.filter(t=>t.site===s.id&&(t.num||t.sp||t.photos.length||t.notes)).sort((a,b)=>a.num.localeCompare(b.num,'he',{numeric:true}));
+ if(!l.length)return say('אין עצים להעלאה');
+ if(l.some(t=>!t.num))return say('יש עץ ללא מספר. יש להשלים לפני ההעלאה');
+ const d=l.find((t,i)=>i&&l[i-1].num===t.num);
+ if(d)return say('מספר עץ כפול: '+d.num);
+ if(!window.google?.accounts)return say('אין חיבור ל-Google. יש לבדוק את הרשת ולרענן');
+ google.accounts.oauth2.initTokenClient({client_id:CLIENT,scope:'https://www.googleapis.com/auth/drive.file',
+  callback:r=>{if(!r.access_token)return say('ההתחברות בוטלה');token=r.access_token;run(s,l)},
+  error_callback:()=>say('ההתחברות נכשלה')}).requestAccessToken({prompt:'select_account'});
+}
+async function run(s,l){
+ if(busy)return;busy=true;
+ try{
+  say('מתחבר…');
+  const root=await folder("name='סקר עצים' and 'root' in parents",{name:'סקר עצים'});
+  const dir=(await folder(`appProperties has { key='site' and value='${s.id}' }`,{name:s.name,parents:[root.id],appProperties:{site:String(s.id)}})).id;
+  let n=0;const total=l.reduce((a,t)=>a+t.photos.length,0);
+  for(const t of l)for(const[i,p]of t.photos.entries()){
+   say(`מעלה תמונה ${++n} מתוך ${total}. יש להשאיר את המסך פתוח`);
+   const b=(await req(store('photos','readonly').get(p.id))).blob;
+   const ext={'image/png':'.png','image/heic':'.heic','image/webp':'.webp'}[b.type]||'.jpg';
+   await send(dir,t.num+(i?'-'+i:'')+ext,b);
+  }
+  say('שומר טבלה…');
+  const rows=[['מספר עץ','מין','שם מדעי','גובה (מ׳)','קוטר צמרת (מ׳)','גזע 1 (ס״מ)','גזע 2 (ס״מ)','גזע 3 (ס״מ)','בריאות','מיקום','הערות','תמונות'],
+   ...l.map(t=>[t.num,t.sp,COMMON.find(c=>c[0]===t.sp)?.[1],t.h,t.c,t.trunks[0],t.trunks[1],t.trunks[2],t.health,t.loc,t.notes.replace(/,\s*$/,''),t.photos.length])];
+  const csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');
+  await send(dir,'טבלת סקר',new Blob([csv],{type:'text/csv'}),'application/vnd.google-apps.spreadsheet');
+  say(`ההעלאה הושלמה: ${l.length} עצים, ${total} תמונות`);
+ }catch(e){say(`ההעלאה נעצרה (${e.message}). הנתונים בטלפון לא נפגעו. אפשר ללחוץ שוב להמשך`)}
+ busy=false;
+}
+async function loadSpecies(){
+ try{const r=await fetch('species.txt',{cache:'no-cache'});if(!r.ok)return;
+  for(const line of (await r.text()).split(/\r?\n/)){const[h,lat='']=line.split(/[,\t]/).map(x=>x.trim());if(!h)continue;const c=COMMON.find(c=>c[0]===h);if(!c)COMMON.push([h,lat]);else if(lat)c[1]=lat}
+ }catch(e){}
+}
+loadSpecies();
+(async()=>{
+ try{
+  const o=indexedDB.open('tree-survey',2);
+  o.onblocked=()=>app.textContent='יש לסגור לשוניות אחרות של האפליקציה';
+  o.onupgradeneeded=()=>{const d=o.result;for(const[n,k]of[['sites','id'],['trees','id'],['species','name'],['photos','id']])if(!d.objectStoreNames.contains(n))d.createObjectStore(n,{keyPath:k})};
+  db=await req(o);
+  [sites,trees,custom]=await Promise.all(['sites','trees','species'].map(n=>req(store(n,'readonly').getAll())));
+  navigator.storage?.persist?.();
+  for(const t of trees)if(t.photos.some(p=>p instanceof Blob)){const a=[];for(const p of t.photos)a.push(p instanceof Blob?await makeRef(p):p);t.photos=a;put('trees',t)}
+ }catch(e){db=null}
+ let id;try{id=localStorage.getItem('cur')}catch(e){}
+ tree=trees.find(t=>t.id==id);site=tree&&sites.find(s=>s.id===tree.site);
+ site?form():home();
+})();
+</script>
+</body>
+</html>
