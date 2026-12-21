@@ -22,11 +22,14 @@ input,textarea{width:100%}button{cursor:pointer;min-height:48px}
 .ph{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.ph img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px}.ph button{width:100%;min-height:36px;padding:4px}
 .warn{color:var(--warn);font-weight:600}.dead{display:flex;gap:10px;align-items:center}.dead input{width:26px;height:26px}
 .file{display:block;text-align:center;border:1px dashed var(--acc);border-radius:8px;padding:12px;flex:1;margin:6px 0}.file input{display:none}
+.over{position:fixed;inset:0;z-index:5;background:#0009;overflow:auto;padding:16px}.over>div{max-width:480px;margin:auto;background:var(--bg);border-radius:12px;padding:16px}
+.hold{margin-top:12px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}summary{padding:14px 0;margin-top:16px;font-weight:600}
 </style>
 </head>
 <body>
 <main id="app">טוען…</main>
 <script src="https://accounts.google.com/gsi/client" async></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" async></script>
 <script>
 const COMMON=[['פיקוס השדרות','Ficus microcarpa'],['פיקוס בנימינה','Ficus benjamina'],['שקמה','Ficus sycomorus'],['אלון מצוי','Quercus calliprinos'],['אלון התבור','Quercus ithaburensis'],['אורן ירושלים','Pinus halepensis'],['אורן הצנובר','Pinus pinea'],['ברוש מצוי','Cupressus sempervirens'],['זית אירופי','Olea europaea'],['חרוב מצוי','Ceratonia siliqua'],['אזדרכת מצויה','Melia azedarach'],['צאלון נאה','Delonix regia'],['סיגלון עלי־מימוזה','Jacaranda mimosifolia'],['מכנף נאה','Tipuana tipu'],['תמר מצוי','Phoenix dactylifera'],['וושינגטוניה חסונה','Washingtonia robusta'],['איקליפטוס המקור','Eucalyptus camaldulensis'],['כליל החורש','Cercis siliquastrum'],['אלביציה צהובה','Albizia lebbeck'],['תות לבן','Morus alba'],['הדר','Citrus']];
 const NOTES=['עץ נטוי','גזם קשה','פגיעה בגזע','ענפים יבשים','שורשים חשופים','קרוב למבנה'];
@@ -55,22 +58,52 @@ function show(h){urls.forEach(URL.revokeObjectURL);urls=[];app.innerHTML=h;if(!d
 
 function home(){
  remember();
- show('<h1>אתרים</h1>'+sites.map(s=>`<button class="item" data-id="${s.id}">${esc(s.name)}<small>${trees.filter(t=>t.site===s.id).length} עצים</small></button>`).join('')+'<label for="n">אתר חדש</label><input id="n" placeholder="שם האתר"><button class="main" id="add">הוספת אתר</button>');
- on('.item',e=>{site=sites.find(s=>s.id==e.dataset.id);list()});
- $('add').onclick=()=>{const name=$('n').value.trim();if(!name)return;site={id:Date.now(),name};sites.push(site);put('sites',site);list()};
+ const btn=x=>`<button class="item hold" data-id="${x.id}">${esc(x.name)}<small>${trees.filter(t=>t.site===x.id).length} עצים</small></button>`;
+ const act=sites.filter(x=>!x.archived).reverse(),old=sites.filter(x=>x.archived).reverse(),cur=act.find(x=>x.active)||act[0],rest=act.filter(x=>x!==cur);
+ const activate=x=>sites.forEach(y=>{const on=y===x;if(!!y.active!==on){y.active=on;put('sites',y)}});
+ const box=(title,l)=>l.length?`<details><summary>${title} (${l.length})</summary>${l.map(btn).join('')}</details>`:'';
+ show(`<h1>אתרים</h1><label for="n">אתר חדש</label><input id="n" placeholder="שם האתר"><button class="main" id="add">הוספת אתר</button><label>הסקר הפעיל</label>${cur?btn(cur):''}<small>לחיצה ארוכה לשינוי שם, ארכיון או מחיקה</small>${box('סקרים נוספים',rest)}${box('ארכיון',old)}`);
+ const get=e=>sites.find(x=>x.id==e.dataset.id);
+ on('.item[data-id]',e=>{site=get(e);list()});
+ hold(e=>{const x=get(e);menu(x.name,x.name,v=>{x.name=v;put('sites',x);home()},()=>{trees.filter(t=>t.site===x.id).forEach(removeTree);sites.splice(sites.indexOf(x),1);drop('sites',x.id);home()},
+  [x.archived?'החזרה מהארכיון':'העברה לארכיון',()=>{x.archived=!x.archived;x.active=false;put('sites',x);home()}]);
+  if(!x.archived&&x!==cur){$('ren').insertAdjacentHTML('afterend','<button class="item" id="act">הפיכה לסקר הפעיל</button>');$('act').onclick=()=>{activate(x);home()}}});
+ $('add').onclick=()=>{const name=$('n').value.trim();if(!name)return;site={id:Date.now(),name};sites.push(site);put('sites',site);activate(site);list()};
+}
+function drop(n,id){try{store(n,'readwrite').delete(id)}catch(e){fail()}}
+function removeTree(t){t.photos.forEach(p=>drop('photos',p.id));trees.splice(trees.indexOf(t),1);drop('trees',t.id)}
+function hold(fn){on('.hold',e=>{event.preventDefault();fn(e)},'oncontextmenu')}
+function menu(title,value,rename,del,extra){
+ app.insertAdjacentHTML('beforeend',`<div class="over" id="over"><div role="dialog" aria-label="אפשרויות"><h1>${esc(title)}</h1><input id="val" aria-label="שם או מספר" value="${esc(value)}"><button class="main" id="ren">שמירת השינוי</button>${extra?`<button class="item" id="ext">${extra[0]}</button>`:''}<button class="item warn" id="rm">מחיקה</button><button class="item" id="no">ביטול</button></div></div>`);
+ $('ren').onclick=()=>{const v=$('val').value.trim();if(v)rename(v)};
+ if(extra)$('ext').onclick=extra[1];
+ $('rm').onclick=()=>{const b=$('rm');if(b.dataset.sure)del();else{b.dataset.sure=1;b.textContent='למחוק לצמיתות מהטלפון? לחיצה נוספת תמחק'}};
+ $('no').onclick=()=>$('over').remove();
 }
 function list(){
  remember();
  const l=trees.filter(t=>t.site===site.id);
- show(`<button id="back">חזרה לאתרים</button><h1>${esc(site.name)}</h1><button class="main" id="add">עץ חדש</button><button class="main" id="up">סיום סקר והעלאה ל-Drive</button><p id="msg" role="status"></p>`+l.map(t=>`<button class="item" data-id="${t.id}">עץ ${esc(t.num)||'ללא מספר'}<small>${esc(t.sp)} (${t.photos.length} תמונות)</small></button>`).reverse().join(''));
+ show(`<button id="back">חזרה לאתרים</button><h1>${esc(site.name)}</h1><button class="main" id="add">עץ חדש</button><button class="main" id="up">סיום סקר והעלאה ל-Drive</button><p id="msg" role="status"></p>${site.mute?.length?'<button class="item" id="unmute">להפעיל מחדש את כל האזהרות</button>':''}`+l.map(t=>`<button class="item hold" data-id="${t.id}">עץ ${esc(t.num)||'ללא מספר'}<small>${esc(t.sp)} (${t.photos.length} תמונות)</small></button>`).reverse().join(''));
  $('back').onclick=home;
- $('add').onclick=newTree;$('up').onclick=upload;
- on('.item',e=>{tree=trees.find(t=>t.id==e.dataset.id);form()});
+ $('add').onclick=newTree;$('up').onclick=upload;if($('unmute'))$('unmute').onclick=()=>{site.mute=[];put('sites',site);list()};
+ const get=e=>trees.find(t=>t.id==e.dataset.id);
+ on('.item[data-id]',e=>{tree=get(e);form()});
+ hold(e=>{const t=get(e);menu('עץ '+t.num,t.num,v=>{t.num=v;put('trees',t);list()},()=>{removeTree(t);list()})});
 }
 function keep(){if(!trees.includes(tree))trees.push(tree);save()}
 const photoName=i=>(tree.num||'ללא-מספר')+(i?'-'+i:'');
 const six=k=>`<div class="row six">${[0,1,2,3,4,5].map(v=>`<button data-k="${k}" data-v="${v}" class="${tree[k]===v?'sel':''}" ${k=='health'&&tree.dead?'disabled':''}>${v}</button>`).join('')}</div>`;
 const num=(id,label,v)=>`<label for="${id}">${label}</label><input id="${id}" inputmode="decimal" value="${esc(v)}">`;
+const FIELDS={sp:['מין',t=>!t.sp],h:['גובה',t=>!t.h],c:['קוטר צמרת',t=>!t.c],trunks:['קוטר גזע',t=>t.trunks.some(v=>!v)],health:['בריאות',t=>t.health===null],loc:['מיקום',t=>t.loc===null],photos:['תמונות',t=>!t.photos.length]};
+const missing=()=>Object.keys(FIELDS).filter(k=>FIELDS[k][1](tree)&&!site.mute?.includes(k));
+function next(){const n=tree.num;newTree();app.insertAdjacentHTML('afterbegin',`<p role="status">עץ ${esc(n)} נשמר</p>`)}
+function warn(m){
+ document.activeElement?.blur();
+ app.insertAdjacentHTML('beforeend',`<div class="over" id="over"><div role="dialog" aria-label="נתונים חסרים"><h1>חסרים נתונים</h1>${m.map(k=>`<p><b>${FIELDS[k][0]}</b><label class="dead"><input type="checkbox" value="${k}">לא להזהיר שוב בסקר הזה</label></p>`).join('')}<button class="main" id="fix">חזרה להשלמה</button><button class="item" id="go">להמשיך בכל זאת</button></div></div>`);
+ const mute=()=>{const v=[...app.querySelectorAll('#over input:checked')].map(e=>e.value);if(v.length){site.mute=[...(site.mute||[]),...v];put('sites',site)}};
+ $('fix').onclick=()=>{mute();$('over').remove()};
+ $('go').onclick=()=>{mute();next()};
+}
 function form(){
  const y=scrollY;
  show(`<button id="back">חזרה לרשימה</button>
@@ -112,7 +145,7 @@ function form(){
  on('input[type=file]',async e=>{const t=tree,files=[...e.files].slice(0,6-t.photos.length);for(const f of files){t.photos.push(await makeRef(f));put('trees',t)}if(tree===t&&$('done'))form()},'onchange');
  on('.del',e=>{if(e.dataset.sure){const[p]=tree.photos.splice(e.dataset.i,1);try{store('photos','readwrite').delete(p.id)}catch(x){fail()}keep();form()}else{e.dataset.sure=1;e.textContent='למחוק?'}});
  $('back').onclick=()=>{scrollTo(0,0);list()};
- $('done').onclick=()=>{if(!tree.num){$('dup').textContent='חסר מספר עץ';$('num').scrollIntoView({block:'center'});$('num').focus();return}keep();const n=tree.num;newTree();app.insertAdjacentHTML('afterbegin',`<p role="status">עץ ${esc(n)} נשמר</p>`)};
+ $('done').onclick=()=>{if(!tree.num){$('dup').textContent='חסר מספר עץ';$('num').scrollIntoView({block:'center'});$('num').focus();return}keep();const m=missing();m.length?warn(m):next()};
 }
 const CLIENT='819463575915-rjql5qm79oo5jb2bh08ajac3lj29351r.apps.googleusercontent.com';
 const API='https://www.googleapis.com/drive/v3/files',UP='https://www.googleapis.com/upload/drive/v3/files';
@@ -128,9 +161,15 @@ const find=async q=>(await(await call(API+'?fields=files(id,size)&q='+encodeURIC
 async function folder(q,meta){
  return(await find(q+` and mimeType='${FOLDER}'`))||(await call(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...meta,mimeType:FOLDER})})).json();
 }
+async function trashOld(dir,keepNames){
+ const old=[];let page='';
+ do{const r=await(await call(API+'?pageSize=1000&fields=nextPageToken,files(id,name)&q='+encodeURIComponent(`'${dir}' in parents and trashed=false and mimeType contains 'image/'`)+(page?'&pageToken='+page:''))).json();
+  old.push(...r.files.filter(f=>!keepNames.has(f.name)));page=r.nextPageToken}while(page);
+ for(const f of old)await call(API+'/'+f.id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:'{"trashed":true}'});
+}
 async function send(dir,name,blob,type){
  const old=await find(`'${dir}' in parents and name='${qs(name)}'`);
- if(old&&!type&&+old.size===blob.size)return;
+ if(old&&!type&&!name.endsWith('.xlsx')&&+old.size===blob.size)return;
  const meta=old?{}:{name,parents:[dir],...(type&&{mimeType:type})};
  const r=await call(UP+(old?'/'+old.id:'')+'?uploadType=resumable',{method:old?'PATCH':'POST',headers:{'Content-Type':'application/json; charset=UTF-8','X-Upload-Content-Type':blob.type||'image/jpeg'},body:JSON.stringify(meta)});
  await call(r.headers.get('Location'),{method:'PUT',body:blob});
@@ -153,18 +192,27 @@ async function run(s,l){
   say('מתחבר…');
   const root=await folder("name='סקר עצים' and 'root' in parents",{name:'סקר עצים'});
   const dir=(await folder(`appProperties has { key='site' and value='${s.id}' }`,{name:s.name,parents:[root.id],appProperties:{site:String(s.id)}})).id;
-  let n=0;const total=l.reduce((a,t)=>a+t.photos.length,0);
+  await call(API+'/'+dir,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:s.name})});
+  const keepNames=new Set();let n=0;const total=l.reduce((a,t)=>a+t.photos.length,0);
   for(const t of l)for(const[i,p]of t.photos.entries()){
    say(`מעלה תמונה ${++n} מתוך ${total}. יש להשאיר את המסך פתוח`);
    const b=(await req(store('photos','readonly').get(p.id))).blob;
    const ext={'image/png':'.png','image/heic':'.heic','image/webp':'.webp'}[b.type]||'.jpg';
-   await send(dir,t.num+(i?'-'+i:'')+ext,b);
+   const name=t.num+(i?'-'+i:'')+ext;keepNames.add(name);
+   await send(dir,name,b);
   }
   say('שומר טבלה…');
   const rows=[['מספר עץ','מין','שם מדעי','גובה (מ׳)','קוטר צמרת (מ׳)','גזע 1 (ס״מ)','גזע 2 (ס״מ)','גזע 3 (ס״מ)','בריאות','מיקום','הערות','תמונות'],
    ...l.map(t=>[t.num,t.sp,COMMON.find(c=>c[0]===t.sp)?.[1],t.h,t.c,t.trunks[0],t.trunks[1],t.trunks[2],t.health,t.loc,t.notes.replace(/,\s*$/,''),t.photos.length])];
-  const csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');
-  await send(dir,'טבלת סקר',new Blob([csv],{type:'text/csv'}),'application/vnd.google-apps.spreadsheet');
+  if(!window.XLSX)throw new Error('רכיב האקסל לא נטען, יש לרענן');
+  const ws=XLSX.utils.aoa_to_sheet(rows.map((r,i)=>r.map((v,c)=>i&&c>2&&c<10&&v!==''&&v!=null&&isFinite(v)?Number(v):v??'')));
+  ws['!cols']=rows[0].map((h,c)=>({wch:c===1||c===2?24:c===10?36:14}));
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'סקר');wb.Workbook={Views:[{RTL:true}]};
+  const xlsx=new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  await send(dir,'טבלת סקר.xlsx',xlsx);
+  await send(dir,'טבלת סקר',xlsx,'application/vnd.google-apps.spreadsheet');
+  say('מנקה תמונות ישנות…');
+  await trashOld(dir,keepNames);
   say(`ההעלאה הושלמה: ${l.length} עצים, ${total} תמונות`);
  }catch(e){say(`ההעלאה נעצרה (${e.message}). הנתונים בטלפון לא נפגעו. אפשר ללחוץ שוב להמשך`)}
  busy=false;
